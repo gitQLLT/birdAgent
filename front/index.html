@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智能问答</title>
+  <style>
+    body {
+      max-width: 720px;
+      margin: 64px auto;
+      padding: 0 20px;
+      font-family: system-ui, sans-serif;
+      color: #222;
+    }
+    h1 { font-size: 24px; }
+    .upload {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      color: #555;
+    }
+    .upload input { font-size: 14px; }
+    #upload-status { color: #888; }
+    #question {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px 14px;
+      font-size: 16px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      outline: none;
+    }
+    #question:focus { border-color: #4f7cff; }
+    #answer {
+      min-height: 160px;
+      margin-top: 16px;
+      padding: 16px;
+      white-space: pre-wrap;
+      line-height: 1.7;
+      background: #f6f7f9;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <h1>智能问答</h1>
+
+  <div class="upload">
+    <label for="file">知识库文档</label>
+    <input id="file" type="file" accept=".pdf,.doc,.docx,.txt,.md,.csv,.json" />
+    <span id="upload-status">支持 PDF / Word / TXT / MD，最大 10MB</span>
+  </div>
+
+  <input id="question" placeholder="输入问题，按回车发送" autocomplete="off" />
+  <div id="answer">回答会显示在这里</div>
+
+  <script>
+    const input = document.querySelector('#question');
+    const answer = document.querySelector('#answer');
+    const fileInput = document.querySelector('#file');
+    const uploadStatus = document.querySelector('#upload-status');
+    let busy = false;
+
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      fileInput.disabled = true;
+      uploadStatus.textContent = `上传中：${file.name}`;
+
+      const form = new FormData();
+      form.append('file', file);
+
+      try {
+        const res = await fetch('/api/upload', { method: 'POST', body: form });
+        const data = await res.json();
+        uploadStatus.textContent = data.error
+          ? `上传失败：${data.error}`
+          : `已上传 ${file.name}，共 ${data.chunks} 个片段`;
+      } catch {
+        uploadStatus.textContent = '上传失败，请稍后重试';
+      } finally {
+        fileInput.disabled = false;
+        fileInput.value = '';
+      }
+    });
+
+    input.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter' || e.isComposing || !input.value.trim() || busy) return;
+
+      const question = input.value.trim();
+      input.value = '';
+      busy = true;
+      input.disabled = true;
+      answer.textContent = '思考中...';
+
+      let started = false;
+      let buffer = '';
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question }),
+        });
+
+        // 兼容尚未重启的旧后端（一次性 JSON）
+        if ((res.headers.get('content-type') || '').includes('application/json')) {
+          const data = await res.json();
+          answer.textContent = data.answer || data.error || '没有返回内容';
+          return;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const data = JSON.parse(line);
+
+            if (data.error) {
+              answer.textContent = data.error;
+              return;
+            }
+            if (data.text) {
+              if (!started) {
+                answer.textContent = '';
+                started = true;
+              }
+              answer.textContent += data.text;
+            }
+          }
+        }
+
+        if (!started) answer.textContent = '没有返回内容';
+      } catch {
+        answer.textContent = '请求失败，请稍后重试';
+      } finally {
+        busy = false;
+        input.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>
