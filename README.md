@@ -53,7 +53,7 @@ npm start
 一件商品原价 299 元，打 8 折，买 3 件一共多少钱？
 ```
 
-## 最小 RAG
+## RAG
 
 - 前端可上传 `.pdf`、`.doc`、`.docx`、`.txt`、`.md`、`.csv`、`.json`，单文件上限 10MB
 - 后端先用 `pdf-parse` 解析 PDF，用 `mammoth` / `word-extractor` 解析 Word，再按约 500 字切块、50 字重叠，写入 Chroma 的 `documents` collection
